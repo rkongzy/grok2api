@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
@@ -44,17 +43,4 @@ func TestVideoPacerSerializesAndSpacesPerNode(t *testing.T) {
 		t.Fatalf("zero spacing must not wait: %v", err)
 	}
 	third.release()
-}
-
-func TestMain(m *testing.M) {
-	webVideoDecoyReadyWithin = 0
-	os.Exit(m.Run())
-}
-
-func TestDecoyVideoTiming(t *testing.T) {
-	defer func(previous time.Duration) { webVideoDecoyReadyWithin = previous }(webVideoDecoyReadyWithin)
-	webVideoDecoyReadyWithin = 10 * time.Second
-	if !isDecoyVideoTiming(3*time.Second) || isDecoyVideoTiming(55*time.Second) {
-		t.Fatal("a 3s finish is a decoy, a 55s render is not")
-	}
 }

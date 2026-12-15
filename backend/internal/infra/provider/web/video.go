@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -303,7 +302,6 @@ func (a *Adapter) GenerateVideo(ctx context.Context, request provider.VideoReque
 		}
 	}
 	payload := videoCreatePayload(request.Prompt, ratio, resolution, segments[0], inputAssets, mediaKey)
-	createStarted := time.Now()
 	response, err := a.postJSON(ctx, cfg, lease, token, cfg.BaseURL+"/rest/app-chat/conversations/new", payload, time.Duration(cfg.VideoTimeoutSeconds)*time.Second)
 	// postJSON returns non-2xx responses without an error; a 403 (statsig or
 	// egress retry) must not hold the node for a full spacing interval.
@@ -328,25 +326,8 @@ func (a *Adapter) GenerateVideo(ctx context.Context, request provider.VideoReque
 	if result.URL == "" {
 		return provider.VideoResult{}, provider.WrapVideoStage(provider.VideoStagePoll, 0, fmt.Errorf("视频生成完成但没有返回内容 URL"))
 	}
-	if elapsed := time.Since(createStarted); isDecoyVideoTiming(elapsed) {
-		a.log().Warn("grok web video looks like a risk-control decoy clip", "account_id", request.Credential.ID, "node_id", lease.NodeID, "elapsed", elapsed)
-		return provider.VideoResult{}, provider.WrapVideoStage(provider.VideoStagePoll, 0, fmt.Errorf("%w: finished in %s", errWebVideoDecoy, elapsed.Round(time.Millisecond)))
-	}
 	return result, nil
 }
-
-// errWebVideoDecoy marks a clip that finished too fast to be a real render.
-// Downranked free accounts get a stock 6s scene (lighthouse, lake) that
-// ignores the prompt and first frame but still spends quota (upstream #1053).
-// Real renders take about a minute.
-var errWebVideoDecoy = errors.New("Grok Web returned a stock decoy video")
-
-// Tests with instant fake upstreams lower this to zero.
-var webVideoDecoyReadyWithin = 10 * time.Second
-
-// ponytail: timing heuristic only; add a first-frame similarity check if
-// decoys start taking realistic render time.
-func isDecoyVideoTiming(elapsed time.Duration) bool { return elapsed < webVideoDecoyReadyWithin }
 
 // DownloadVideo retrieves a completed Grok asset through its source SSO
 // session. Direct asset URLs are not public and must not be exposed as a
