@@ -194,13 +194,6 @@ func TestVideoRouteParametersRejectConsoleReferenceLimits(t *testing.T) {
 	if err := validateVideoRouteParameters(account.ProviderConsole, provider.VideoOperationGenerate, "grok-imagine-video", "720p", false, 1, 10); err != nil {
 		t.Fatalf("base model 10s reference error = %v", err)
 	}
-	// image + one reference is the first+last-frame pair; only Web carries it.
-	if err := validateVideoRouteParameters(account.ProviderConsole, provider.VideoOperationGenerate, "grok-imagine-video", "720p", true, 1, 6); !errors.Is(err, ErrVideoOperationUnsupported) {
-		t.Fatalf("console last_frame error = %v", err)
-	}
-	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", true, 1, 6); err != nil {
-		t.Fatalf("web last_frame error = %v", err)
-	}
 	// image-to-video（无 reference_images）与 1.5 都保持 15s。
 	if err := validateVideoRouteParameters(account.ProviderConsole, provider.VideoOperationGenerate, "grok-imagine-video", "720p", true, 0, 15); err != nil {
 		t.Fatalf("base model text/first-frame 15s error = %v", err)
@@ -212,14 +205,14 @@ func TestVideoRouteParametersRejectConsoleReferenceLimits(t *testing.T) {
 	if err := validateVideoRouteParameters(account.ProviderBuild, provider.VideoOperationGenerate, "grok-imagine-video-1.5", "720p", false, 8, 15); err != nil {
 		t.Fatalf("Build 1.5 references error = %v", err)
 	}
-	// Web Imagine 已对齐 imageToVideo / referenceToVideo；带图不再拒绝路由。
+	// Web 新协议只有文本生视频抓包证据；不能退回已删除的 media-post 旧链路。
 	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", false, 0, 15); err != nil {
 		t.Fatalf("Web text video error = %v", err)
 	}
-	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", true, 0, 6); err != nil {
+	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", true, 0, 6); !errors.Is(err, ErrVideoOperationUnsupported) {
 		t.Fatalf("Web image video error = %v", err)
 	}
-	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", false, 4, 6); err != nil {
+	if err := validateVideoRouteParameters(account.ProviderWeb, provider.VideoOperationGenerate, "grok-imagine-video", "720p", false, 1, 6); !errors.Is(err, ErrVideoOperationUnsupported) {
 		t.Fatalf("Web reference video error = %v", err)
 	}
 }

@@ -29,8 +29,8 @@ const (
 	ClearanceModeOnDemand         = "on_demand"
 	DefaultStatsigSignerURL       = "https://grok.wodf.de/sign"
 	DefaultFlareSolverrURL        = "http://flaresolverr:8191"
-	RecommendedBuildClientVersion = "1.0.60"
-	RecommendedBuildUserAgent     = "grok-shell/" + RecommendedBuildClientVersion + " (linux; x86_64)"
+	RecommendedBuildClientVersion = "2.0.15" // Stable Unified CLI: https://x.ai/cli/unified/latest.
+	RecommendedBuildUserAgent     = "Cursor-CLI/unknown"
 
 	maxServerBodyBytes     = 256 << 20
 	maxRequestTimeout      = 24 * time.Hour
@@ -180,11 +180,6 @@ type WebProviderConfig struct {
 	MediaConcurrency     int      `yaml:"mediaConcurrency"`
 	AllowNSFW            bool     `yaml:"allowNSFW"`
 	FreeVideoDurationCap int      `yaml:"freeVideoDurationCap"`
-	// VideoNodeSpacing is the minimum gap between Web video starts on one
-	// egress node; Grok throttles an IP after a few videos per hour. 0 disables.
-	VideoNodeSpacing Duration `yaml:"videoNodeSpacing"`
-	// VideoNodeConcurrency is how many Web videos may run at once per node.
-	VideoNodeConcurrency int      `yaml:"videoNodeConcurrency"`
 	RecoveryBackoffBase  Duration `yaml:"recoveryBackoffBase"`
 	RecoveryBackoffMax   Duration `yaml:"recoveryBackoffMax"`
 }
@@ -918,8 +913,8 @@ func defaultConfig() Config {
 				ClearanceTimeout: Duration(time.Minute), ClearanceRefresh: Duration(10 * time.Minute),
 				QuotaTimeout: Duration(25 * time.Second),
 				ChatTimeout:  Duration(2 * time.Minute), StreamIdleTimeout: Duration(settingsdomain.DefaultWebStreamIdleTimeout),
-				ImageTimeout: Duration(3 * time.Minute),
-				VideoTimeout: Duration(15 * time.Minute), VideoNodeSpacing: Duration(15 * time.Minute), VideoNodeConcurrency: 1,
+				ImageTimeout:     Duration(3 * time.Minute),
+				VideoTimeout:     Duration(15 * time.Minute),
 				MediaConcurrency: 4, FreeVideoDurationCap: settingsdomain.DefaultWebFreeVideoDurationCap, RecoveryBackoffBase: Duration(30 * time.Second),
 				RecoveryBackoffMax: Duration(30 * time.Minute),
 			},

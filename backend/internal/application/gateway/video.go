@@ -52,11 +52,6 @@ type VideoInput struct {
 	Resolution  string
 	// ImageURL is the optional first-frame image (official "image").
 	ImageURL string
-	// LastFrameURL pairs with ImageURL for a first+last-frame clip (Web
-	// referenceToVideo). It is stored as the job's only reference_url next to
-	// image_url; that pair is rejected on every other path, so downstream it can
-	// only mean first+last frame.
-	LastFrameURL string
 	// ReferenceURLs are style/content references (official "reference_images").
 	ReferenceURLs []string
 	// ReferenceAudios are preset voice_ids for reference-to-video.
@@ -87,12 +82,6 @@ func (s *Service) CreateVideo(ctx context.Context, input VideoInput) (media.Job,
 		hasRefAudio := len(input.ReferenceAudios) > 0
 		if hasImage && (hasRefs || hasRefAudio) {
 			return media.Job{}, fmt.Errorf("image 不能与 reference_images/reference_audios 同时使用")
-		}
-		if lastFrame := strings.TrimSpace(input.LastFrameURL); lastFrame != "" {
-			if !hasImage || hasRefs || hasRefAudio {
-				return media.Job{}, fmt.Errorf("last_frame 需要 image，且不能与 reference_images/reference_audios 同时使用")
-			}
-			input.ReferenceURLs = []string{lastFrame}
 		}
 		if hasRefs || hasRefAudio {
 			if len(input.Prompt) == 0 {
@@ -250,10 +239,8 @@ func validateVideoRouteParameters(providerValue account.Provider, operation prov
 	}
 	trimmedModel := strings.TrimSpace(upstreamModel)
 	hasReferences := referenceCount > 0
-	// image + one reference is the first+last-frame pair (VideoInput.LastFrameURL);
-	// only Web's referenceToVideo carries it.
-	if hasImage && hasReferences && providerValue != account.ProviderWeb {
-		return fmt.Errorf("%w: last_frame 仅支持 Web 视频路由", ErrVideoOperationUnsupported)
+	if providerValue == account.ProviderWeb && (hasImage || hasReferences) {
+		return fmt.Errorf("%w: Grok Web 当前仅支持文本生视频；图片视频请使用 Build 或 Console Provider", ErrVideoOperationUnsupported)
 	}
 	if providerValue == account.ProviderConsole && (trimmedModel == "grok-imagine-video" || trimmedModel == "grok-imagine-video-1.5") {
 		// 实测：8 张 reference_images 上游回 400
@@ -655,13 +642,6 @@ func (s *Service) runVideoJob(parent context.Context, job media.Job, route model
 		if err == nil && result.AssetID == "" && result.URL != "" {
 			result, err = s.persistRemoteVideo(ctx, job.ID, adapter, lease.Credential, result)
 		}
-		if err == nil && result.ContentHash != "" {
-			s.logger.Info("video_content_hash", "job_id", job.ID, "account_id", lease.Credential.ID, "hash", result.ContentHash)
-			if decoyJob, decoy := s.videoDecoys().Observe(result.ContentHash, job.ID, job.Prompt); decoy {
-				s.logger.Warn("video_decoy_detected", "job_id", job.ID, "account_id", lease.Credential.ID, "node_id", lease.Credential.EgressNodeID, "same_as_job", decoyJob, "hash", result.ContentHash)
-				err = errVideoDecoy
-			}
-		}
 		if err == nil {
 			break
 		}
@@ -678,14 +658,7 @@ func (s *Service) runVideoJob(parent context.Context, job media.Job, route model
 		stage, hasStage := provider.VideoErrorStage(err)
 		safeCreateFailure := hasStage && stage == provider.VideoStageCreate
 		status, hasStatus := provider.ErrorHTTPStatus(err)
-		if errors.Is(err, errVideoDecoy) {
-			// The account is degraded and its daily clip is already spent; move the
-			// job to another account instead of shipping the stock clip.
-			s.selector.MarkFailure(failureCtx, lease.Credential, 0, 0)
-			excluded[lease.Credential.ID] = true
-			failureHandled = true
-			retriableCreate = true
-		} else if errors.Is(err, provider.ErrUnauthorized) {
+		if errors.Is(err, provider.ErrUnauthorized) {
 			if lease.Credential.AuthType == account.AuthTypeSSO {
 				s.markSSOCredentialRejected(failureCtx, lease.Credential, fmt.Sprintf("%s SSO credential rejected", lease.Credential.Provider))
 			}
@@ -754,8 +727,6 @@ func (s *Service) runVideoJob(parent context.Context, job media.Job, route model
 				failureCode, publicErr = "provider_unavailable", errors.New("上游服务暂不可用")
 			} else if hasStatus && status == http.StatusTooManyRequests {
 				failureCode = "rate_limited"
-			} else if errors.Is(err, errVideoDecoy) {
-				failureCode = "decoy_video"
 			}
 			s.failVideoJob(parent, job, failureCode, publicErr, upstreamStatus, failureAttempts.snapshot())
 			return
@@ -977,13 +948,11 @@ func (s *Service) persistRemoteVideo(ctx context.Context, jobID string, adapter 
 		if downloadErr != nil {
 			lastErr = provider.NewMediaPostProcessingError(provider.MediaPostProcessingDownload, downloadErr)
 		} else {
-			hasher := newMdatHasher()
-			asset, saveErr := s.mediaAssets.SaveVideo(ctx, jobID, contentType, io.TeeReader(body, hasher))
+			asset, saveErr := s.mediaAssets.SaveVideo(ctx, jobID, contentType, body)
 			_ = body.Close()
 			if saveErr == nil {
 				result.AssetID = asset.ID
 				result.ContentType = asset.MIMEType
-				result.ContentHash = hasher.Fingerprint()
 				return result, nil
 			}
 			lastErr = provider.NewMediaPostProcessingError(provider.MediaPostProcessingStorage, saveErr)
